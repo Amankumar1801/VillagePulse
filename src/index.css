@@ -1,0 +1,201 @@
+@import "tailwindcss";
+@config "../tailwind.config.js";
+
+@layer base {
+  :root {
+    --color-forest: #102D24;
+    --color-emerald: #163B2E;
+    --color-green-secondary: #286447;
+    --color-green-fresh: #6EA982;
+    --color-sage: #D8E7D2;
+    --color-ivory: #F5F1E8;
+    --color-cream: #FAF9F5;
+    --color-charcoal: #252925;
+    --color-gold: #C88C45;
+    --color-amber: #E5A84F;
+  }
+
+  * {
+    @apply border-gray-200;
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-ivory-cream text-charcoal font-inter antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  h1, h2, h3 {
+    @apply font-manrope;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #F5F1E8;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #D8E7D2;
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #6EA982;
+  }
+
+  /* Leaflet z-index fix */
+  .leaflet-pane {
+    z-index: 1;
+  }
+  .leaflet-top,
+  .leaflet-bottom {
+    z-index: 2;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-forest-900 text-white px-5 py-2.5 rounded-lg font-inter font-medium text-sm transition-all duration-200 hover:bg-forest-800 hover:shadow-card-hover active:scale-95 focus:outline-none focus:ring-2 focus:ring-forest-900 focus:ring-offset-2;
+  }
+
+  .btn-secondary {
+    @apply bg-transparent border border-forest-900 text-forest-900 px-5 py-2.5 rounded-lg font-inter font-medium text-sm transition-all duration-200 hover:bg-forest-50 active:scale-95;
+  }
+
+  .btn-gold {
+    @apply bg-gold-muted text-white px-5 py-2.5 rounded-lg font-inter font-medium text-sm transition-all duration-200 hover:bg-gold-soft active:scale-95;
+  }
+
+  .card {
+    @apply bg-white rounded-xl border border-gray-100 shadow-card p-5 transition-shadow duration-200;
+  }
+
+  .card:hover {
+    @apply shadow-card-hover;
+  }
+
+  .metric-card {
+    @apply bg-white rounded-xl border border-gray-100 shadow-card p-5;
+  }
+
+  .sidebar-nav-item {
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer;
+  }
+
+  .sidebar-nav-item.active {
+    @apply bg-green-secondary text-white;
+  }
+
+  .sidebar-nav-item:not(.active) {
+    @apply text-green-fresh hover:bg-forest-800 hover:text-white;
+  }
+
+  .section-heading {
+    @apply font-manrope font-semibold text-xl text-charcoal;
+  }
+
+  .page-heading {
+    @apply font-manrope font-bold text-2xl text-charcoal;
+  }
+
+  .label-sm {
+    @apply text-xs font-medium text-gray-500 uppercase tracking-wider;
+  }
+
+  .status-badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium;
+  }
+
+  .status-pending {
+    @apply bg-amber-50 text-amber-700 border border-amber-200;
+  }
+
+  .status-inprogress {
+    @apply bg-blue-50 text-blue-700 border border-blue-200;
+  }
+
+  .status-resolved {
+    @apply bg-green-50 text-green-700 border border-green-200;
+  }
+
+  .status-submitted {
+    @apply bg-gray-50 text-gray-600 border border-gray-200;
+  }
+}
+
+/* Page transition */
+.page-enter {
+  opacity: 0;
+  transform: translateY(8px);
+}
+.page-enter-active {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+/* Signature VillagePulse traveling pulse-line */
+@keyframes vpPulseTravel {
+  0% {
+    stroke-dasharray: 45 420;
+    stroke-dashoffset: 420;
+  }
+  100% {
+    stroke-dasharray: 45 420;
+    stroke-dashoffset: -45;
+  }
+}
+
+.vp-pulse-travel {
+  animation: vpPulseTravel 3.4s linear infinite;
+}
+
+/* Selected map marker subtle pulse ring */
+@keyframes vpMarkerRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(242, 193, 78, 0.7), 0 4px 10px rgba(0, 0, 0, 0.35);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(242, 193, 78, 0), 0 4px 10px rgba(0, 0, 0, 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(242, 193, 78, 0), 0 4px 10px rgba(0, 0, 0, 0.35);
+  }
+}
+
+.vp-marker-pulse {
+  animation: vpMarkerRing 2s ease-out infinite;
+}
+
+/* Skeleton shimmer */
+@keyframes vpShimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.vp-skeleton {
+  background: linear-gradient(90deg, #ECE8DE 25%, #F6F3EC 50%, #ECE8DE 75%);
+  background-size: 800px 100%;
+  animation: vpShimmer 1.4s infinite linear;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
