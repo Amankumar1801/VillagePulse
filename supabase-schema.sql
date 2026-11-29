@@ -1,7 +1,7 @@
 -- =============================================================================
 -- VillagePulse — Complete Supabase Schema Migration
 -- Idempotent: safe to run multiple times in Supabase SQL Editor
--- Project: https://cexlcadjsfpfkvoljezj.supabase.co
+-- Apply this schema to the Supabase project configured in your environment.
 -- =============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

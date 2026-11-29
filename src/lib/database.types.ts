@@ -1,5 +1,5 @@
 // Auto-generated Supabase database types for VillagePulse
-// Regenerate with: npx supabase gen types typescript --project-id cexlcadjsfpfkvoljezj
+// Regenerate with: npx supabase gen types typescript --project-id <project-ref>
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
