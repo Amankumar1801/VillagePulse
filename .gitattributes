@@ -1,0 +1,3 @@
+# Ensure the standalone C++ engine is counted by GitHub Linguist.
+cpp/*.cpp linguist-language=C++
+cpp/*.hpp linguist-language=C++
