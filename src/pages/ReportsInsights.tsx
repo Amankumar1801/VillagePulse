@@ -8,7 +8,6 @@ import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Cell, LabelList, Tool
 import { useSurveys, useIssues } from '../lib/queries'
 import { SECTOR_META, computeRDI } from '../lib/rdi'
 import { cn, formatDate } from '../lib/utils'
-import { SAMPLE_VILLAGES, SAMPLE_ISSUES } from '../lib/sampleData'
 
 type ReportTypeId = 'development' | 'sector' | 'complaint' | 'comparison' | 'intervention'
 
@@ -80,12 +79,8 @@ function downloadCSV(filename: string, rows: string[][]) {
 }
 
 export default function ReportsInsights() {
-  const { data: dbSurveys = [] } = useSurveys()
-  const { data: dbIssues = [] } = useIssues()
-
-  const usingSample = dbSurveys.length === 0
-  const surveys = usingSample ? SAMPLE_VILLAGES : dbSurveys
-  const issues = dbIssues.length === 0 ? SAMPLE_ISSUES : dbIssues
+  const { data: surveys = [] } = useSurveys()
+  const { data: issues = [] } = useIssues()
 
   const [selectedType, setSelectedType] = useState<ReportTypeId>('development')
   const activeReport = REPORT_TYPES.find(r => r.id === selectedType) ?? REPORT_TYPES[0]
@@ -135,13 +130,6 @@ export default function ReportsInsights() {
 
   return (
     <div className="p-5 sm:p-6 max-w-[1400px] mx-auto space-y-5 animate-fade-in">
-      {usingSample && (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 w-fit">
-          <Sparkles size={13} className="text-amber-600" />
-          <span className="text-xs text-amber-800 font-medium">Illustrative Demo Data</span>
-        </div>
-      )}
-
       {/* ── HEADER ── */}
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-xl bg-[#E6F4EA] text-[#163B2E] flex items-center justify-center shrink-0 mt-0.5">
@@ -319,25 +307,25 @@ export default function ReportsInsights() {
                 <div className="p-3 rounded-xl bg-[#EFF6EC] border border-[#CFE2C8]">
                   <p className="text-[10px] font-semibold text-gray-500">Overall RDI</p>
                   <p className="font-manrope font-extrabold text-2xl text-[#163B2E]">
-                    {rdiResult?.rdi.toFixed(1) ?? '50.7'} <span className="text-xs font-normal text-gray-500">/ 100</span>
+                    {(rdiResult?.rdi ?? 0).toFixed(1)} <span className="text-xs font-normal text-gray-500">/ 100</span>
                   </p>
                   <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] text-[10px] font-bold">
-                    Moderate
+                    {rdiResult ? (rdiResult.rdi >= 70 ? 'Strong' : rdiResult.rdi >= 45 ? 'Moderate' : 'Low') : 'No Data'}
                   </span>
                 </div>
 
                 <div className="space-y-1.5 text-[11px]">
                   <div className="flex justify-between">
                     <span className="text-gray-500">Data Completeness</span>
-                    <span className="font-bold text-[#2D8A4E]">{rdiResult?.completeness ?? 100}%</span>
+                    <span className="font-bold text-[#2D8A4E]">{rdiResult?.completeness ?? 0}%</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Total Reports</span>
                     <span className="font-bold text-[#163B2E]">{issues.length}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-500">Period</span>
-                    <span className="font-semibold text-[#252925]">Jan – Mar 2025</span>
+                    <span className="text-gray-500">Surveys</span>
+                    <span className="font-semibold text-[#252925]">{surveys.length}</span>
                   </div>
                 </div>
               </div>
@@ -375,19 +363,25 @@ export default function ReportsInsights() {
             <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-[#2D8A4E] shrink-0">
               <TrendingUp size={15} />
             </div>
-            <span>RDI increased by <strong>7.6 points (+14.9%)</strong> in the last 6 months.</span>
+            <span>
+              <strong>{surveys.length}</strong> survey{surveys.length === 1 ? '' : 's'} &amp; <strong>{issues.length}</strong> report{issues.length === 1 ? '' : 's'} recorded live.
+            </span>
           </div>
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-[#2D8A4E] shrink-0">
               <GraduationCap size={15} />
             </div>
-            <span><strong>Education</strong> is the strongest sector with a score of <strong>73</strong>.</span>
+            <span>
+              Current RDI: <strong>{(rdiResult?.rdi ?? 0).toFixed(1)} / 100</strong> ({rdiResult?.completeness ?? 0}% complete).
+            </span>
           </div>
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-[#2D8A4E] shrink-0">
               <Droplets size={15} />
             </div>
-            <span><strong>Water (32)</strong> and <strong>Sanitation (39)</strong> need focused intervention.</span>
+            <span>
+              <strong>{issues.filter(i => i.status === 'Resolved').length}</strong> resolved, <strong>{issues.filter(i => i.status !== 'Resolved').length}</strong> open report{issues.filter(i => i.status !== 'Resolved').length === 1 ? '' : 's'}.
+            </span>
           </div>
         </div>
       </div>

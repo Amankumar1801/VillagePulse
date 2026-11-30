@@ -230,13 +230,17 @@ export function useCreateIssue() {
 export function useIssueTimeline(issueId: string) {
   return useQuery({
     queryKey: ['issue-timeline', issueId],
+    retry: false,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('issue_timeline')
         .select('*')
         .eq('issue_id', issueId)
         .order('created_at', { ascending: true })
-      if (error) throw new Error(error.message || 'Database insert failed')
+      if (error) {
+        // Gracefully return empty timeline if issue_timeline table is not yet created
+        return [] as IssueTimeline[]
+      }
       return (data ?? []) as IssueTimeline[]
     },
     enabled: !!issueId,

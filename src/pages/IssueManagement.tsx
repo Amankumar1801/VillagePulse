@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { DashboardSkeleton, ToastBanner } from '../components/motion/MotionPrimitives'
 import {
-  Search, X, AlertCircle, Download, Sparkles, Lock, CheckCircle2, ShieldCheck,
+  Search, X, AlertCircle, Download, Lock, CheckCircle2, ShieldCheck,
   ClipboardList, AlertTriangle, RefreshCw, Send, MapPin, Calendar, User, Bot,
   Droplets, Route, Plus, GraduationCap, Sprout, Building2, FileText, Clock
 } from 'lucide-react'
@@ -11,7 +11,6 @@ import { useIssues, useIssueTimeline, useUpdateIssueStatus, useRealtimeIssues } 
 import type { Issue, IssueStatus } from '../lib/database.types'
 import { STATUS_COLORS, PRIORITY_COLORS } from '../lib/rdi'
 import { cn, formatDate, formatDateTime } from '../lib/utils'
-import { SAMPLE_ISSUES } from '../lib/sampleData'
 
 const ALL_STATUSES: IssueStatus[] = ['Submitted', 'Verified', 'Assigned', 'In Progress', 'Resolved']
 const ALL_CATEGORIES = ['water', 'roads', 'healthcare', 'education', 'sanitation', 'infrastructure']
@@ -37,11 +36,8 @@ export default function IssueManagement() {
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [page, setPage] = useState(1)
 
-  const { data: dbIssues = [], isLoading, error } = useIssues()
+  const { data: issues = [], isLoading, error } = useIssues()
   useRealtimeIssues()
-
-  const usingSample = dbIssues.length === 0
-  const issues = usingSample ? SAMPLE_ISSUES : dbIssues
 
   useEffect(() => {
     if (!selected && issues.length > 0) {
@@ -69,7 +65,7 @@ export default function IssueManagement() {
   const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const handleStatusChange = async (newStatus: IssueStatus, customNote?: string) => {
-    if (!selected || usingSample || !isOfficer) return
+    if (!selected || !isOfficer) return
     setUpdateError('')
     const actor = `${profile?.full_name || user?.email || 'Officer'} (${profile?.role || 'District Planner'})`
     try {
@@ -107,11 +103,11 @@ export default function IssueManagement() {
   }
 
   const counts = {
-    total: usingSample ? 52 : issues.length,
-    pending: usingSample ? 14 : issues.filter(i => i.status === 'Submitted' || i.status === 'Verified').length,
-    inProgress: usingSample ? 11 : issues.filter(i => i.status === 'In Progress' || i.status === 'Assigned').length,
-    resolved: usingSample ? 21 : issues.filter(i => i.status === 'Resolved').length,
-    submitted: usingSample ? 6 : issues.filter(i => i.status === 'Submitted').length,
+    total: issues.length,
+    pending: issues.filter(i => i.status === 'Submitted' || i.status === 'Verified').length,
+    inProgress: issues.filter(i => i.status === 'In Progress' || i.status === 'Assigned').length,
+    resolved: issues.filter(i => i.status === 'Resolved').length,
+    submitted: issues.filter(i => i.status === 'Submitted').length,
   }
 
   if (isLoading) {
@@ -120,13 +116,6 @@ export default function IssueManagement() {
 
   return (
     <div className="p-5 sm:p-6 max-w-[1400px] mx-auto space-y-5 animate-fade-in">
-      {usingSample && (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 w-fit">
-          <Sparkles size={13} className="text-amber-600" />
-          <span className="text-xs text-amber-800 font-medium">Illustrative Demo Data</span>
-        </div>
-      )}
-
       {/* ── HEADER ── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -468,11 +457,7 @@ export default function IssueManagement() {
 
               <div className="sm:col-span-6 space-y-2">
                 <p className="text-xs font-bold text-[#163B2E]">Actions</p>
-                {usingSample ? (
-                  <p className="text-[11px] text-gray-500 bg-[#FAF8F4] p-2.5 rounded-xl border border-gray-100">
-                    Demo record — live officer actions activate on real citizen submissions.
-                  </p>
-                ) : isOfficer ? (
+                {isOfficer ? (
                   <div className="space-y-2">
                     {updateError && (
                       <p className="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded-lg p-1.5">{updateError}</p>

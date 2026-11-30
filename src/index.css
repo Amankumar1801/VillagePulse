@@ -173,6 +173,24 @@
   animation: vpMarkerRing 2s ease-out infinite;
 }
 
+.vp-map-pin {
+  transform-origin: 50% 100%;
+  transition: transform 0.16s ease, filter 0.16s ease;
+  cursor: pointer;
+}
+.vp-map-pin:hover {
+  transform: scale(1.14);
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.35));
+}
+
+.vp-cluster-badge {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  cursor: pointer;
+}
+.vp-cluster-badge:hover {
+  transform: scale(1.1);
+}
+
 /* Skeleton shimmer */
 @keyframes vpShimmer {
   0% {
@@ -187,6 +205,34 @@
   background: linear-gradient(90deg, #ECE8DE 25%, #F6F3EC 50%, #ECE8DE 75%);
   background-size: 800px 100%;
   animation: vpShimmer 1.4s infinite linear;
+}
+
+/* Dark theme support toggled from Settings -> Appearance */
+html.dark body {
+  background-color: #0E1714;
+  color: #E5ECE8;
+}
+html.dark .bg-white {
+  background-color: #16241F !important;
+  color: #E5ECE8;
+}
+html.dark .bg-ivory-cream,
+html.dark .bg-\[\#FAF8F4\],
+html.dark .bg-\[\#F5F1E8\] {
+  background-color: #111C18 !important;
+}
+html.dark .border-gray-100,
+html.dark .border-gray-200 {
+  border-color: #263B33 !important;
+}
+html.dark .text-\[\#163B2E\],
+html.dark .text-\[\#252925\],
+html.dark .text-charcoal {
+  color: #E5ECE8 !important;
+}
+html.dark .text-gray-500,
+html.dark .text-gray-600 {
+  color: #9FB3A9 !important;
 }
 
 /* Reduced motion */

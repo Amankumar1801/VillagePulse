@@ -3,7 +3,7 @@ import { AnimatedNumber, RDIRing, DashboardSkeleton } from '../components/motion
 import {
   Droplets, Route, Plus, GraduationCap, Sprout, Building2,
   MapPin, Settings2, Layers, CheckCircle2, ArrowRight, TrendingUp,
-  Database, Users, Compass, Info, Sparkles
+  Database, Users, Compass, Info
 } from 'lucide-react'
 import {
   RadarChart, PolarGrid, PolarAngleAxis, Radar, ResponsiveContainer,
@@ -11,10 +11,9 @@ import {
 } from 'recharts'
 import { useAllVillages, useSurveys } from '../lib/queries'
 import {
-  SECTOR_META, DEFAULT_WEIGHTS, computeRDI, type WeightMap
+  SECTOR_META, DEFAULT_WEIGHTS, PROTOTYPE_WEIGHTS, computeRDI, type WeightMap
 } from '../lib/rdi'
 import { cn, formatDate } from '../lib/utils'
-import { SAMPLE_VILLAGES, PROTOTYPE_WEIGHTS, SAMPLE_TREND } from '../lib/sampleData'
 
 const SECTOR_VISUALS: Record<string, { icon: typeof Droplets; iconColor: string; barColor: string }> = {
   water:          { icon: Droplets,      iconColor: '#2E6FA7', barColor: '#E08B35' },
@@ -53,16 +52,13 @@ const DATA_SOURCES_LIST = [
 ]
 
 export default function VillageDevelopment() {
-  const { data: dbVillages = [], isLoading: loadingVillages } = useAllVillages()
-  const usingSample = dbVillages.length === 0
-  const villages = usingSample ? SAMPLE_VILLAGES : dbVillages
+  const { data: villages = [], isLoading: loadingVillages } = useAllVillages()
 
   const [selectedVillage, setSelectedVillage] = useState<string>('')
-  const activeVillage = selectedVillage || villages[0]?.village_name || 'Bhagatpur'
+  const activeVillage = selectedVillage || villages[0]?.village_name || ''
 
-  const { data: dbSurveys = [], isLoading: loadingSurveys } = useSurveys(usingSample ? undefined : (activeVillage || undefined))
-  const villageSurveys = usingSample ? SAMPLE_VILLAGES.filter(v => v.village_name === activeVillage) : dbSurveys
-  const latestSurvey = villageSurveys[0] ?? (usingSample ? SAMPLE_VILLAGES[0] : null)
+  const { data: villageSurveys = [], isLoading: loadingSurveys } = useSurveys(activeVillage || undefined)
+  const latestSurvey = villageSurveys[0] ?? null
 
   const [useCustomWeights, setUseCustomWeights] = useState(false)
   const [customWeights, setCustomWeights] = useState<Record<string, number>>({
@@ -84,12 +80,12 @@ export default function VillageDevelopment() {
 
   const rdiResult = latestSurvey ? computeRDI(latestSurvey.metrics, activeWeights) : null
 
-  const trendData = usingSample
-    ? SAMPLE_TREND
-    : [...villageSurveys].reverse().map(s => ({
+  const trendData = villageSurveys.length > 0
+    ? [...villageSurveys].reverse().map(s => ({
         label: s.period_label || formatDate(s.survey_date),
         rdi: computeRDI(s.metrics, activeWeights).rdi,
       }))
+    : [{ label: 'Current', rdi: 0 }]
 
   const radarData = SECTOR_META.map(m => {
     const sc = rdiResult?.sectorScores[m.key] ?? 0
@@ -106,13 +102,6 @@ export default function VillageDevelopment() {
 
   return (
     <div className="p-5 sm:p-6 max-w-[1400px] mx-auto space-y-5 animate-fade-in">
-      {usingSample && (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 w-fit">
-          <Sparkles size={13} className="text-amber-600" />
-          <span className="text-xs text-amber-800 font-medium">Illustrative Demo Data</span>
-        </div>
-      )}
-
       {/* ── HEADER ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -136,9 +125,13 @@ export default function VillageDevelopment() {
             onChange={e => setSelectedVillage(e.target.value)}
             className="bg-transparent focus:outline-none cursor-pointer"
           >
-            {villages.map(v => (
-              <option key={v.village_name} value={v.village_name}>{v.village_name} Village</option>
-            ))}
+            {villages.length === 0 ? (
+              <option value="">No villages yet</option>
+            ) : (
+              villages.map(v => (
+                <option key={v.village_name} value={v.village_name}>{v.village_name}</option>
+              ))
+            )}
           </select>
         </div>
       </div>
@@ -163,17 +156,17 @@ export default function VillageDevelopment() {
               <p className="text-xs font-semibold text-white/90">Rural Development Index (RDI)</p>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <AnimatedNumber
-                  value={rdiResult?.rdi ?? 50.7}
+                  value={rdiResult?.rdi ?? 0}
                   decimals={1}
                   className="font-manrope font-extrabold text-5xl tracking-tight text-white"
                 />
                 <span className="text-lg text-white/75 font-medium">/ 100</span>
               </div>
-              <p className="text-xs text-[#7BE495] font-semibold mt-2">
-                ▲ +7.6 <span className="text-white/80 font-normal">(vs previous period)</span>
+              <p className="text-xs text-white/80 mt-2">
+                {latestSurvey ? `${latestSurvey.village_name} • ${rdiResult?.recordedCount ?? 0}/6 sectors` : 'No survey recorded yet'}
               </p>
             </div>
-            <RDIRing score={rdiResult?.rdi ?? 50.7} size={74} strokeWidth={6} dark />
+            <RDIRing score={rdiResult?.rdi ?? 0} size={74} strokeWidth={6} dark />
           </div>
         </div>
 
@@ -211,13 +204,13 @@ export default function VillageDevelopment() {
           </div>
           <div className="flex items-center justify-between my-2">
             <span className="font-manrope font-extrabold text-4xl text-[#163B2E]">
-              {rdiResult?.completeness ?? 100}%
+              {rdiResult?.completeness ?? 0}%
             </span>
             <div className="w-8 h-8 rounded-full bg-[#E6F4EA] flex items-center justify-center">
               <CheckCircle2 size={18} className="text-[#2D8A4E]" />
             </div>
           </div>
-          <p className="text-xs text-gray-500">All indicators available</p>
+          <p className="text-xs text-gray-500">{rdiResult?.recordedCount ?? 0} of 6 sectors recorded</p>
         </div>
       </div>
 
@@ -259,7 +252,7 @@ export default function VillageDevelopment() {
                     <Icon size={22} style={{ color: vis.iconColor }} className="mb-1.5" />
                     <p className="text-xs font-semibold text-gray-600">{meta.label}</p>
                     <p className="font-manrope font-extrabold text-3xl text-[#163B2E] my-1">
-                      {score !== null ? score.toFixed(0) : '—'}
+                      {score !== null ? score.toFixed(0) : '0'}
                     </p>
                     <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold mb-3', badge.cls)}>
                       {badge.label}
@@ -287,7 +280,7 @@ export default function VillageDevelopment() {
                   RDI Trend <span className="text-xs font-normal text-gray-500">(Last 6 Months)</span>
                 </h2>
                 <span className="px-2 py-0.5 rounded-md bg-[#163B2E] text-white text-xs font-bold">
-                  {rdiResult?.rdi.toFixed(1) ?? '50.7'}
+                  {(rdiResult?.rdi ?? 0).toFixed(1)}
                 </span>
               </div>
               <ResponsiveContainer width="100%" height={200}>
@@ -355,10 +348,10 @@ export default function VillageDevelopment() {
                 <Info size={16} className="text-[#2D8A4E] shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold text-[#163B2E]">
-                    Last Updated: {latestSurvey ? formatDate(latestSurvey.survey_date) : 'Mar 30, 2025'}
+                    Last Updated: {latestSurvey ? formatDate(latestSurvey.survey_date) : 'No surveys yet'}
                   </p>
-                  <p className="text-[11px] text-gray-600 italic mt-0.5">
-                    All data are illustrative sample records for the prototype.
+                  <p className="text-[11px] text-gray-600 mt-0.5">
+                    Live records from Supabase PostgreSQL.
                   </p>
                 </div>
               </div>

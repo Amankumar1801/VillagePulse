@@ -49,7 +49,8 @@ export function AnimatedNumber({
     return () => cancelAnimationFrame(rafId)
   }, [value, duration])
 
-  return <span className={className}>{display.toFixed(decimals)}</span>
+  const safeDisplay = typeof display === 'number' && Number.isFinite(display) ? display : 0
+  return <span className={className}>{safeDisplay.toFixed(decimals)}</span>
 }
 
 // ── 2. RDIRing (circular progress ring with score-based color progression) ────

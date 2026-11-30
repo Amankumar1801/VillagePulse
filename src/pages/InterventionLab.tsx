@@ -2,14 +2,13 @@ import { useState, useEffect, useMemo } from 'react'
 import { AnimatedNumber, RDIRing, ToastBanner } from '../components/motion/MotionPrimitives'
 import {
   RotateCcw, Info, FlaskConical, Save, Target, Check, Lightbulb,
-  Droplets, Route, Plus, GraduationCap, Sprout, Building2, Sparkles
+  Droplets, Route, Plus, GraduationCap, Sprout, Building2
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList
 } from 'recharts'
 import { useAllVillages } from '../lib/queries'
-import { SECTOR_META, computeRDI } from '../lib/rdi'
-import { SAMPLE_VILLAGES, PROTOTYPE_WEIGHTS } from '../lib/sampleData'
+import { SECTOR_META, PROTOTYPE_WEIGHTS, computeRDI } from '../lib/rdi'
 
 const SECTOR_ICONS: Record<string, { icon: typeof Droplets; bg: string; color: string }> = {
   water:          { icon: Droplets,      bg: '#E8F2FC', color: '#2E6FA7' },
@@ -21,36 +20,29 @@ const SECTOR_ICONS: Record<string, { icon: typeof Droplets; bg: string; color: s
 }
 
 export default function InterventionLab() {
-  const { data: dbVillages = [], isLoading } = useAllVillages()
-  const usingSample = dbVillages.length === 0
-  const villages = usingSample ? SAMPLE_VILLAGES : dbVillages
+  const { data: villages = [], isLoading } = useAllVillages()
 
   const [selectedVillage, setSelectedVillage] = useState('')
-  const activeVillageName = selectedVillage || villages[0]?.village_name || 'Bhagatpur'
+  const activeVillageName = selectedVillage || villages[0]?.village_name || ''
   const activeSurvey = villages.find(v => v.village_name === activeVillageName) ?? villages[0] ?? null
 
   const baselineResult = useMemo(
-    () => (activeSurvey ? computeRDI(activeSurvey.metrics, PROTOTYPE_WEIGHTS) : null),
+    () => computeRDI(activeSurvey?.metrics ?? null, PROTOTYPE_WEIGHTS),
     [activeSurvey]
   )
 
   const [scenarioScores, setScenarioScores] = useState<Record<string, number>>({
-    water: 70, roads: 65, healthcare: 41, education: 73, sanitation: 39, infrastructure: 58,
+    water: 0, roads: 0, healthcare: 0, education: 0, sanitation: 0, infrastructure: 0,
   })
   const [savedToast, setSavedToast] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!baselineResult) return
     const next: Record<string, number> = {}
     SECTOR_META.forEach(m => {
       next[m.key] = Math.round(baselineResult.sectorScores[m.key] ?? 0)
     })
-    // Default illustrative Water scenario (+38 -> 70) on Bhagatpur demo so user sees immediate delta
-    if (usingSample && activeVillageName === 'Bhagatpur') {
-      next.water = 70
-    }
     setScenarioScores(next)
-  }, [activeVillageName, baselineResult, usingSample])
+  }, [activeVillageName, baselineResult])
 
   const reset = () => {
     if (!baselineResult) return
@@ -86,8 +78,6 @@ export default function InterventionLab() {
     )
   }
 
-  if (!activeSurvey || !baselineResult) return null
-
   const baselineRDI = Number(baselineResult.rdi.toFixed(1))
   const diff = Number((projectedRDI - baselineRDI).toFixed(1))
   const pctChange = baselineRDI > 0 ? ((diff / baselineRDI) * 100).toFixed(1) : '0.0'
@@ -115,13 +105,6 @@ export default function InterventionLab() {
 
   return (
     <div className="p-5 sm:p-6 max-w-[1400px] mx-auto space-y-5 animate-fade-in">
-      {usingSample && (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 w-fit">
-          <Sparkles size={13} className="text-amber-600" />
-          <span className="text-xs text-amber-800 font-medium">Illustrative Demo Data</span>
-        </div>
-      )}
-
       {/* ── HEADER + DISCLAIMER PILL ── */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -144,7 +127,11 @@ export default function InterventionLab() {
             onChange={e => setSelectedVillage(e.target.value)}
             className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-[#163B2E] shadow-sm"
           >
-            {villages.map(v => <option key={v.village_name} value={v.village_name}>{v.village_name} Village</option>)}
+            {villages.length === 0 ? (
+              <option value="">Baseline: 0 (No surveys yet)</option>
+            ) : (
+              villages.map(v => <option key={v.village_name} value={v.village_name}>{v.village_name}</option>)
+            )}
           </select>
 
           <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#EFF6EC] border border-[#CFE2C8] text-xs text-[#163B2E] italic font-medium">
@@ -228,7 +215,9 @@ export default function InterventionLab() {
               <div>
                 <p className="text-xs font-bold text-[#163B2E]">Baseline RDI</p>
                 <AnimatedNumber value={baselineRDI} decimals={1} className="font-manrope font-extrabold text-4xl text-[#163B2E] mt-1 block" />
-                <p className="text-[11px] text-gray-500 mt-1">{activeSurvey.village_name} locked survey</p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  {activeSurvey ? `${activeSurvey.village_name} locked survey` : 'No survey yet (starts at 0)'}
+                </p>
               </div>
               <RDIRing score={baselineRDI} size={64} strokeWidth={5} dark={false} />
             </div>

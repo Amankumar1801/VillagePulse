@@ -7,12 +7,11 @@ import {
   Home, PlusCircle, FileText, User, MapPin, CheckCircle2, Star, Navigation
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { useCreateIssue, useIssues, useIssueById, useIssueTimeline, uploadIssuePhoto, useRealtimeIssues } from '../lib/queries'
+import { useCreateIssue, useIssues, useIssueById, useIssueTimeline, uploadIssuePhoto, useRealtimeIssues, useAllVillages } from '../lib/queries'
 import type { Issue, IssueCategory, IssuePriority } from '../lib/database.types'
 import { STATUS_COLORS } from '../lib/rdi'
 import { cn, formatDate, formatDateTime } from '../lib/utils'
 import { RuralLandscapeBackdrop } from '../components/brand/PulseMotif'
-import { SAMPLE_ISSUES } from '../lib/sampleData'
 
 const CATEGORIES: { id: IssueCategory; label: string; icon: typeof Droplets; color: string; desc: string }[] = [
   { id: 'water', label: 'Water', icon: Droplets, color: '#2E6FA7', desc: 'Pipeline, supply, quality' },
@@ -30,6 +29,7 @@ export default function CitizenReporting() {
   const { user, profile } = useAuth()
   const createIssue = useCreateIssue()
   const { data: allIssues = [], isLoading: loadingIssues } = useIssues()
+  const { data: allVillages = [] } = useAllVillages()
   useRealtimeIssues()
 
   const [activeTab, setActiveTab] = useState<CitizenTab>('report')
@@ -104,8 +104,12 @@ export default function CitizenReporting() {
       if (photoFile) {
         photoUrl = await uploadIssuePhoto(photoFile)
       }
+      const matchedVillage = allVillages.find(
+        v => v.village_name.trim().toLowerCase() === village.trim().toLowerCase()
+      )
       const created = await createIssue.mutateAsync({
         village: village.trim(),
+        district: matchedVillage?.district || undefined,
         category,
         title: title.trim(),
         description: description.trim(),
@@ -155,11 +159,8 @@ export default function CitizenReporting() {
     setError('')
   }
 
-  const usingSample = allIssues.length === 0
-  const displayIssues = usingSample ? SAMPLE_ISSUES : allIssues
-
-  const myReportsList = displayIssues.filter(i => {
-    if (!usingSample && user?.id && i.created_by && i.created_by !== user.id) return false
+  const myReportsList = allIssues.filter(i => {
+    if (user?.id && i.created_by && i.created_by !== user.id) return false
     return reportFilter === 'resolved' ? i.status === 'Resolved' : i.status !== 'Resolved'
   })
 

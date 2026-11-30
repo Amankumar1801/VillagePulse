@@ -1,124 +1,81 @@
-import { useState, useEffect, useMemo, Component, type ReactNode } from 'react'
+import { useState, useEffect, useMemo, useRef, Component, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  MapContainer, TileLayer, Marker, Popup, GeoJSON, ScaleControl, useMap, useMapEvents
+  MapContainer, TileLayer, Marker, Popup, Tooltip, Circle, ScaleControl, useMap, useMapEvents
 } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {
   MapPin, Filter, RotateCcw, Layers, Maximize2, Minimize2, Crosshair,
-  AlertTriangle, RefreshCw, CheckCircle2, Home, Droplets, Route, Plus,
-  GraduationCap, Sprout, Building2, Calendar, Flag, ExternalLink, X,
-  TrendingUp, Check, Info, Sparkles, SlidersHorizontal
+  AlertTriangle, RefreshCw, CheckCircle2, Home, Calendar, Flag, ExternalLink, X,
+  TrendingUp, Check, Info, SlidersHorizontal
 } from 'lucide-react'
-import { useIssues, useRealtimeIssues } from '../lib/queries'
+import { useIssues, useRealtimeIssues, useAllVillages } from '../lib/queries'
 import type { Issue } from '../lib/database.types'
 import { STATUS_COLORS, PRIORITY_COLORS } from '../lib/rdi'
 import { cn, formatDateTime } from '../lib/utils'
-import { SAMPLE_ISSUES } from '../lib/sampleData'
+import {
+  CATEGORY_CONFIG,
+  hasValidCoords,
+  filterMapIssues,
+  clusterIssues,
+  computeMapInsights,
+  geocodeVillageLocation,
+  haversineKm,
+  getDeterministicVillageOffset,
+  type ClusterGroup,
+  type DateRangeFilter,
+  type GeocodedPlace,
+  type PlottedIssue,
+} from '../lib/mapUtils'
 
-const DEMO_CENTER: [number, number] = [26.9245, 75.8145]
+const INDIA_CENTER: [number, number] = [22.9734, 78.6569]
 
-// Simulated GeoJSON boundary for demo village visualization (explicitly labeled as simulated)
-const SIMULATED_VILLAGE_GEOJSON: GeoJSON.FeatureCollection = {
-  type: 'FeatureCollection',
-  features: [
-    {
-      type: 'Feature',
-      properties: { name: 'Bhagatpur (Simulated Demo Boundary)' },
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[
-          [75.8045, 26.9295],
-          [75.8125, 26.9328],
-          [75.8225, 26.9302],
-          [75.8255, 26.9235],
-          [75.8215, 26.9172],
-          [75.8120, 26.9162],
-          [75.8050, 26.9208],
-          [75.8045, 26.9295],
-        ]],
-      },
-    },
-  ],
+const PRIORITY_DOT_COLOR: Record<string, string> = {
+  High: '#EF4444',
+  Medium: '#F59E0B',
+  Low: '#64748B',
 }
 
-const CATEGORY_CONFIG: Record<string, { label: string; color: string; icon: typeof Droplets; svgPath: string }> = {
-  water: {
-    label: 'Water',
-    color: '#2E6FA7',
-    icon: Droplets,
-    svgPath: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
-  },
-  roads: {
-    label: 'Roads',
-    color: '#E08B35',
-    icon: Route,
-    svgPath: '<path d="M4 19L8 5M16 5l4 14M12 6v2M12 11v2M12 16v2"/>',
-  },
-  healthcare: {
-    label: 'Healthcare',
-    color: '#D9534F',
-    icon: Plus,
-    svgPath: '<path d="M12 5v14M5 12h14"/>',
-  },
-  education: {
-    label: 'Education',
-    color: '#3E8E41',
-    icon: GraduationCap,
-    svgPath: '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
-  },
-  sanitation: {
-    label: 'Sanitation',
-    color: '#2D8A4E',
-    icon: Sprout,
-    svgPath: '<path d="M7 20h10M10 20c5.5-2.5.8-6.4 3-10M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/>',
-  },
-  infrastructure: {
-    label: 'Infrastructure',
-    color: '#6D4C9E',
-    icon: Building2,
-    svgPath: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M10 6h4M10 10h4M10 14h4"/>',
-  },
-}
-
-function createCategoryIcon(category: string, isSelected: boolean) {
+function createCategoryIcon(category: string, isSelected: boolean, priority: string) {
   const cfg = CATEGORY_CONFIG[category] ?? CATEGORY_CONFIG.infrastructure
-  const ring = isSelected
-    ? 'box-shadow:0 0 0 4px #F2C14E, 0 4px 10px rgba(0,0,0,0.4);transform:scale(1.18);'
-    : 'box-shadow:0 2px 8px rgba(0,0,0,0.32);'
+  const priColor = PRIORITY_DOT_COLOR[priority] ?? '#64748B'
+  const strokeColor = isSelected ? '#F2C14E' : '#ffffff'
+  const strokeWidth = isSelected ? '2.6' : '2'
+  const scaleStyle = isSelected ? 'transform:scale(1.16);' : ''
+  const pulseBadge = isSelected
+    ? `<span class="vp-marker-pulse" style="position:absolute;top:1px;left:3px;width:28px;height:28px;border-radius:50%;pointer-events:none;"></span>`
+    : ''
+
   return L.divIcon({
-    html: `<div class="${isSelected ? 'vp-marker-pulse' : ''}" style="background:${cfg.color};width:30px;height:30px;border-radius:50%;border:2.5px solid #ffffff;display:flex;align-items:center;justify-content:center;color:#ffffff;${ring}">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${cfg.svgPath}</svg>
+    html: `<div class="vp-map-pin" style="position:relative;width:34px;height:42px;${scaleStyle}">
+      ${pulseBadge}
+      <svg width="34" height="42" viewBox="0 0 34 42" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block;filter:drop-shadow(0 3px 5px rgba(0,0,0,0.32));">
+        <path d="M17 2C9.82 2 4 7.82 4 15c0 9.45 13 24 13 24s13-14.55 13-24c0-7.18-5.82-13-13-13z" fill="${cfg.color}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/>
+      </svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;top:8px;left:10px;pointer-events:none;">
+        ${cfg.svgPath}
+      </svg>
+      <span title="${priority} Priority" style="position:absolute;top:1px;right:2px;width:10px;height:10px;border-radius:50%;background:${priColor};border:1.8px solid #ffffff;box-shadow:0 1px 2px rgba(0,0,0,0.3);"></span>
     </div>`,
     className: '',
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
+    iconSize: [34, 42],
+    iconAnchor: [17, 42],
+    popupAnchor: [0, -38],
+    tooltipAnchor: [0, -36],
   })
 }
 
-function createClusterIcon(count: number) {
+function createClusterIcon(count: number, categoryCount: number) {
+  const ring = categoryCount > 1
+    ? 'box-shadow:0 0 0 2px #163B2E, 0 3px 10px rgba(0,0,0,0.32);'
+    : 'box-shadow:0 3px 10px rgba(0,0,0,0.3);'
   return L.divIcon({
-    html: `<div style="background:#F2C14E;color:#163B2E;width:36px;height:36px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;font-family:Manrope,sans-serif;">${count}</div>`,
+    html: `<div class="vp-cluster-badge" style="background:#F2C14E;color:#163B2E;width:38px;height:38px;border-radius:50%;border:3px solid #ffffff;${ring}display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;font-family:Manrope,sans-serif;">${count}</div>`,
     className: '',
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
   })
-}
-
-interface ClusterGroup {
-  id: string
-  center: [number, number]
-  items: Issue[]
-}
-
-function hasValidCoords(issue: Issue): boolean {
-  return (
-    typeof issue.latitude === 'number' &&
-    Number.isFinite(issue.latitude) &&
-    typeof issue.longitude === 'number' &&
-    Number.isFinite(issue.longitude)
-  )
 }
 
 class MapErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
@@ -143,65 +100,163 @@ class MapErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
   }
 }
 
-function clusterIssues(items: Issue[], zoom: number): ClusterGroup[] {
-  // At high zoom (>= 15), show individual markers unless coordinates are identical
-  const cellSize = zoom >= 15 ? 0.0004 : zoom >= 14 ? 0.0025 : 0.007
-  const buckets = new Map<string, Issue[]>()
+function focusMapOnIssues(
+  map: L.Map,
+  issues: Issue[],
+  villageGeo: GeocodedPlace | null,
+  isSpecificVillage: boolean
+) {
+  map.stop()
 
-  items.forEach(item => {
-    if (!hasValidCoords(item)) return
-    const gx = Math.floor(item.latitude! / cellSize)
-    const gy = Math.floor(item.longitude! / cellSize)
-    const key = `${gx}:${gy}`
-    const arr = buckets.get(key) ?? []
-    arr.push(item)
-    buckets.set(key, arr)
-  })
+  if (isSpecificVillage && villageGeo) {
+    const nearbyIssues = issues.filter(
+      i => hasValidCoords(i) && haversineKm(villageGeo.lat, villageGeo.lng, i.latitude!, i.longitude!) <= 150
+    )
+    if (nearbyIssues.length === 1) {
+      map.flyTo([nearbyIssues[0].latitude!, nearbyIssues[0].longitude!], 15, { duration: 0.65 })
+      return
+    }
+    if (nearbyIssues.length > 1) {
+      const bounds = L.latLngBounds(nearbyIssues.map(i => [i.latitude!, i.longitude!] as [number, number]))
+      if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+        map.flyTo(bounds.getCenter(), 15, { duration: 0.65 })
+      } else {
+        map.flyToBounds(bounds, { padding: [52, 52], maxZoom: 16, duration: 0.65 })
+      }
+      return
+    }
+    if (villageGeo.bounds) {
+      map.flyToBounds(villageGeo.bounds, { padding: [40, 40], maxZoom: 14, duration: 0.65 })
+    } else {
+      map.flyTo([villageGeo.lat, villageGeo.lng], 13, { duration: 0.65 })
+    }
+    return
+  }
 
-  const result: ClusterGroup[] = []
-  buckets.forEach((group, key) => {
-    const avgLat = group.reduce((s, i) => s + (i.latitude ?? 0), 0) / group.length
-    const avgLng = group.reduce((s, i) => s + (i.longitude ?? 0), 0) / group.length
-    result.push({ id: key, center: [avgLat, avgLng], items: group })
-  })
-  return result
+  if (issues.length === 0) {
+    if (!isSpecificVillage) {
+      map.flyTo(INDIA_CENTER, 5, { duration: 0.65 })
+    }
+    return
+  }
+  if (issues.length === 1) {
+    map.flyTo([issues[0].latitude!, issues[0].longitude!], 15, { duration: 0.65 })
+    return
+  }
+  const bounds = L.latLngBounds(issues.map(i => [i.latitude!, i.longitude!] as [number, number]))
+  if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+    map.flyTo(bounds.getCenter(), 15, { duration: 0.65 })
+  } else {
+    map.flyToBounds(bounds, { padding: [52, 52], maxZoom: 16, duration: 0.65 })
+  }
 }
 
 function MapController({
-  center,
+  mappableIssues,
+  villageGeo,
+  isSpecificVillage,
+  isVillageGeoPending,
+  filterKey,
   recenterSignal,
+  fullscreen,
+  clusterZoomRequest,
+  containerRef,
   onZoomChange,
 }: {
-  center: [number, number]
+  mappableIssues: Issue[]
+  villageGeo: GeocodedPlace | null
+  isSpecificVillage: boolean
+  isVillageGeoPending: boolean
+  filterKey: string
   recenterSignal: number
+  fullscreen: boolean
+  clusterZoomRequest: { id: number; items: Issue[] } | null
+  containerRef: React.RefObject<HTMLDivElement | null>
   onZoomChange: (z: number) => void
 }) {
   const map = useMap()
+  const lastFocusSignatureRef = useRef<string | null>(null)
+  const hasInitialDataFocusRef = useRef(false)
+
   useMapEvents({
     zoomend: () => onZoomChange(map.getZoom()),
   })
+
+  const geoSignature = villageGeo ? `${villageGeo.lat.toFixed(4)},${villageGeo.lng.toFixed(4)}` : 'none'
+  const focusSignature = `${filterKey}#${geoSignature}`
+
+  // Auto-focus when filters change, village geocode resolves, or initial mappable data arrives
+  useEffect(() => {
+    if (isVillageGeoPending) return
+
+    const signatureChanged =
+      lastFocusSignatureRef.current !== null && lastFocusSignatureRef.current !== focusSignature
+    const initialDataArrived = !hasInitialDataFocusRef.current && mappableIssues.length > 0
+
+    if (signatureChanged || initialDataArrived) {
+      focusMapOnIssues(map, mappableIssues, villageGeo, isSpecificVillage)
+      if (mappableIssues.length > 0) {
+        hasInitialDataFocusRef.current = true
+      }
+      lastFocusSignatureRef.current = focusSignature
+    } else if (lastFocusSignatureRef.current === null) {
+      lastFocusSignatureRef.current = focusSignature
+    }
+  }, [focusSignature, isVillageGeoPending, mappableIssues, villageGeo, isSpecificVillage, map])
+
+  // Manual recenter button
   useEffect(() => {
     if (recenterSignal > 0) {
-      map.setView(center, 14, { animate: true })
+      focusMapOnIssues(map, mappableIssues, villageGeo, isSpecificVillage)
     }
-  }, [recenterSignal, center, map])
+  }, [recenterSignal, mappableIssues, villageGeo, isSpecificVillage, map])
+
+  // Zoom into clicked cluster
+  useEffect(() => {
+    if (!clusterZoomRequest || clusterZoomRequest.items.length === 0) return
+    const pts = clusterZoomRequest.items
+      .filter(hasValidCoords)
+      .map(i => [i.latitude!, i.longitude!] as [number, number])
+    if (pts.length === 0) return
+    const bounds = L.latLngBounds(pts)
+    if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+      map.flyTo(bounds.getCenter(), Math.min(18, Math.max(16, map.getZoom() + 2)), { duration: 0.5 })
+    } else {
+      map.flyToBounds(bounds, { padding: [60, 60], maxZoom: 17, duration: 0.5 })
+    }
+  }, [clusterZoomRequest, map])
+
+  // Keep Leaflet container size synced on fullscreen toggle or container resize
+  useEffect(() => {
+    const timer = window.setTimeout(() => map.invalidateSize({ animate: false }), 120)
+    return () => window.clearTimeout(timer)
+  }, [fullscreen, map])
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false })
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [containerRef, map])
+
   return null
 }
 
 export default function CommunityMap() {
   const navigate = useNavigate()
-  const { data: dbIssues = [], isLoading, error } = useIssues()
+  const { data: allIssues = [], isLoading, error } = useIssues()
+  const { data: allVillages = [] } = useAllVillages()
   useRealtimeIssues()
-
-  const usingSample = dbIssues.length === 0
-  const allIssues = usingSample ? SAMPLE_ISSUES : dbIssues
 
   // Filters
   const [villageFilter, setVillageFilter] = useState('all')
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
   const [statusFilter, setStatusFilter] = useState('all')
   const [priorityFilter, setPriorityFilter] = useState('all')
-  const [dateRange, setDateRange] = useState<'all' | '7d' | '30d' | '90d'>('all')
+  const [dateRange, setDateRange] = useState<DateRangeFilter>('all')
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
 
   // Map state
@@ -210,61 +265,168 @@ export default function CommunityMap() {
   const [showBoundaryLayer, setShowBoundaryLayer] = useState(true)
   const [layersOpen, setLayersOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
-  const [zoom, setZoom] = useState(14)
+  const [zoom, setZoom] = useState(5)
   const [recenterSignal, setRecenterSignal] = useState(0)
+  const [clusterZoomRequest, setClusterZoomRequest] = useState<{ id: number; items: Issue[] } | null>(null)
   const [selected, setSelected] = useState<Issue | null>(null)
   const [mapReady, setMapReady] = useState(false)
+  const mapContainerRef = useRef<HTMLDivElement | null>(null)
+  const hasAutoSelectedRef = useRef(false)
 
   useEffect(() => {
     setMapReady(true)
   }, [])
 
-  const villagesList = useMemo(() => {
-    const set = new Set<string>()
-    allIssues.forEach(i => { if (i.village) set.add(i.village) })
-    return Array.from(set)
-  }, [allIssues])
-
-  const filtered = useMemo(() => {
-    const now = Date.now()
-    return allIssues.filter(c => {
-      if (villageFilter !== 'all' && c.village !== villageFilter) return false
-      if (selectedCategories.length > 0 && !selectedCategories.includes(c.category)) return false
-      if (statusFilter !== 'all' && c.status !== statusFilter) return false
-      if (priorityFilter !== 'all' && c.priority !== priorityFilter) return false
-      if (dateRange !== 'all') {
-        const days = dateRange === '7d' ? 7 : dateRange === '30d' ? 30 : 90
-        const created = new Date(c.created_at).getTime()
-        if (now - created > days * 86400000) return false
-      }
-      return true
+  // Merge registered villages (from surveys) and villages mentioned in issues, with their registered districts
+  const villageDistrictMap = useMemo(() => {
+    const map: Record<string, string> = {}
+    allVillages.forEach(v => {
+      const name = v.village_name?.trim()
+      if (name && v.district) map[name] = v.district.trim()
     })
-  }, [allIssues, villageFilter, selectedCategories, statusFilter, priorityFilter, dateRange])
+    allIssues.forEach(i => {
+      const name = i.village?.trim()
+      if (name && i.district && !map[name]) map[name] = i.district.trim()
+    })
+    return map
+  }, [allVillages, allIssues])
 
-  const mappableIssues = useMemo(
-    () => filtered.filter(hasValidCoords),
-    [filtered]
+  const villagesList = useMemo(() => {
+    const byLower = new Map<string, string>()
+    allVillages.forEach(v => {
+      const name = v.village_name?.trim()
+      if (name && !byLower.has(name.toLowerCase())) byLower.set(name.toLowerCase(), name)
+    })
+    allIssues.forEach(i => {
+      const name = i.village?.trim()
+      if (name && !byLower.has(name.toLowerCase())) byLower.set(name.toLowerCase(), name)
+    })
+    return Array.from(byLower.values()).sort((a, b) => a.localeCompare(b))
+  }, [allVillages, allIssues])
+
+  const [villageGeoMap, setVillageGeoMap] = useState<Record<string, GeocodedPlace | null>>({})
+  const geoFetchedRef = useRef<Set<string>>(new Set())
+
+  // Geocode selected village immediately, then any other villages with GPS-less issues (throttled for Nominatim)
+  useEffect(() => {
+    let cancelled = false
+    const orderedTargets: string[] = []
+    const seen = new Set<string>()
+    const addTarget = (name: string) => {
+      const trimmed = name.trim()
+      if (!trimmed || seen.has(trimmed) || geoFetchedRef.current.has(trimmed)) return
+      seen.add(trimmed)
+      orderedTargets.push(trimmed)
+    }
+
+    if (villageFilter !== 'all') addTarget(villageFilter)
+    allIssues.forEach(i => {
+      if (i.village && !hasValidCoords(i)) addTarget(i.village)
+    })
+
+    if (orderedTargets.length === 0) return
+
+    ;(async () => {
+      for (const v of orderedTargets) {
+        if (cancelled) break
+        if (geoFetchedRef.current.has(v)) continue
+        geoFetchedRef.current.add(v)
+        const district = villageDistrictMap[v]
+        const res = await geocodeVillageLocation(v, district)
+        if (!res) {
+          geoFetchedRef.current.delete(v)
+        }
+        if (!cancelled) {
+          setVillageGeoMap(prev => ({ ...prev, [v]: res }))
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [villageFilter, allIssues, villageDistrictMap])
+
+  const isVillageGeoPending =
+    villageFilter !== 'all' && !(villageFilter.trim() in villageGeoMap)
+
+  const villageGeo = useMemo(
+    () => (villageFilter === 'all' ? null : (villageGeoMap[villageFilter.trim()] ?? null)),
+    [villageFilter, villageGeoMap]
   )
 
-  const clusters = useMemo(
+  const filtered = useMemo(
+    () =>
+      filterMapIssues(allIssues, {
+        village: villageFilter,
+        categories: selectedCategories,
+        status: statusFilter,
+        priority: priorityFilter,
+        dateRange,
+      }),
+    [allIssues, villageFilter, selectedCategories, statusFilter, priorityFilter, dateRange]
+  )
+
+  const mappableIssues = useMemo<PlottedIssue[]>(() => {
+    const out: PlottedIssue[] = []
+    filtered.forEach(issue => {
+      if (hasValidCoords(issue)) {
+        out.push({ ...issue, isApproximateLocation: false })
+        return
+      }
+      const key = issue.village?.trim() ?? ''
+      const geo = key ? villageGeoMap[key] : null
+      if (geo) {
+        const [dLat, dLng] = getDeterministicVillageOffset(issue.id)
+        out.push({
+          ...issue,
+          latitude: geo.lat + dLat,
+          longitude: geo.lng + dLng,
+          isApproximateLocation: true,
+        })
+      }
+    })
+    return out
+  }, [filtered, villageGeoMap])
+
+  const clusters = useMemo<ClusterGroup[]>(
     () => (showReportsLayer ? clusterIssues(mappableIssues, zoom) : []),
     [mappableIssues, zoom, showReportsLayer]
   )
 
+  const filterKey = useMemo(
+    () => `${villageFilter}|${[...selectedCategories].sort().join(',')}|${statusFilter}|${priorityFilter}|${dateRange}`,
+    [villageFilter, selectedCategories, statusFilter, priorityFilter, dateRange]
+  )
+
+  const lastSelectedFilterKeyRef = useRef<string>(filterKey)
+
+  // Auto-select first matching issue on initial load or whenever filters change; allow X button to close cleanly
   useEffect(() => {
-    if (!selected && filtered.length > 0) {
+    const filterChanged = lastSelectedFilterKeyRef.current !== filterKey
+    if (filterChanged) {
+      lastSelectedFilterKeyRef.current = filterKey
+      setSelected(filtered[0] ?? null)
+      hasAutoSelectedRef.current = filtered.length > 0
+      return
+    }
+    if (!hasAutoSelectedRef.current && filtered.length > 0) {
       setSelected(filtered[0])
-    } else if (selected && !filtered.some(i => i.id === selected.id)) {
+      hasAutoSelectedRef.current = true
+      return
+    }
+    if (selected && !filtered.some(i => i.id === selected.id)) {
       setSelected(filtered[0] ?? null)
     }
-  }, [filtered, selected])
+  }, [filtered, selected, filterKey])
 
-  const mapCenter = useMemo<[number, number]>(() => {
+  const initialMapCenter = useMemo<[number, number]>(() => {
+    if (villageGeo) return [villageGeo.lat, villageGeo.lng]
     if (mappableIssues.length > 0) {
       return [mappableIssues[0].latitude!, mappableIssues[0].longitude!]
     }
-    return DEMO_CENTER
-  }, [mappableIssues])
+    return INDIA_CENTER
+  }, [villageGeo, mappableIssues])
 
   const resetFilters = () => {
     setVillageFilter('all')
@@ -290,36 +452,29 @@ export default function CommunityMap() {
     return { total, open, inProgress, resolved, villagesCovered }
   }, [filtered])
 
-  // Dynamic Map Insights derived strictly from filtered data
+  // Dynamic Map Insights derived strictly from filtered data + village geocode check
   const insights = useMemo(() => {
-    if (filtered.length === 0) {
-      return ['No complaints match the current filter selection.']
+    const exactGpsCount = filtered.filter(hasValidCoords).length
+    const base = computeMapInsights(filtered, exactGpsCount)
+    const approxCount = mappableIssues.filter(i => i.isApproximateLocation).length
+    const list = [...base]
+    if (approxCount > 0) {
+      list.push(
+        `${approxCount} report(s) without exact GPS are placed at their geocoded village center.`
+      )
     }
-    const catCounts: Record<string, number> = {}
-    const villageCounts: Record<string, number> = {}
-    filtered.forEach(i => {
-      catCounts[i.category] = (catCounts[i.category] || 0) + 1
-      if (i.village) villageCounts[i.village] = (villageCounts[i.village] || 0) + 1
-    })
-    const topCat = Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0]
-    const topVillage = Object.entries(villageCounts).sort((a, b) => b[1] - a[1])[0]
-    const openCount = filtered.filter(i => i.status !== 'Resolved').length
-
-    const list: string[] = []
-    if (topCat) {
-      const label = CATEGORY_CONFIG[topCat[0]]?.label ?? topCat[0]
-      list.push(`Most reported category: ${label} (${topCat[1]} of ${filtered.length} report${filtered.length === 1 ? '' : 's'}).`)
+    if (villageFilter !== 'all' && villageGeo) {
+      const farCount = mappableIssues.filter(
+        i => !i.isApproximateLocation && haversineKm(villageGeo.lat, villageGeo.lng, i.latitude!, i.longitude!) > 150
+      ).length
+      if (farCount > 0) {
+        list.push(
+          `${farCount} report(s) have device/IP GPS >150 km from ${villageFilter}${villageDistrictMap[villageFilter] ? ` (${villageDistrictMap[villageFilter]})` : ''}; map focused on registered village location.`
+        )
+      }
     }
-    if (topVillage) {
-      list.push(`Highest report concentration: ${topVillage[0]} (${topVillage[1]} report${topVillage[1] === 1 ? '' : 's'}, ${openCount} open).`)
-    }
-    list.push(
-      usingSample
-        ? 'Showing simulated demo coordinates for Bhagatpur; live reports with GPS coordinates appear automatically.'
-        : `${mappableIssues.length} of ${filtered.length} filtered complaint(s) include stored GPS coordinates.`
-    )
     return list
-  }, [filtered, mappableIssues.length, usingSample])
+  }, [filtered, mappableIssues, villageFilter, villageGeo, villageDistrictMap])
 
   const tileUrl =
     baseLayer === 'satellite'
@@ -330,6 +485,13 @@ export default function CommunityMap() {
     baseLayer === 'satellite'
       ? '&copy; Esri, Maxar, Earthstar Geographics'
       : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+
+  const hasActiveFilters =
+    villageFilter !== 'all' ||
+    selectedCategories.length > 0 ||
+    statusFilter !== 'all' ||
+    priorityFilter !== 'all' ||
+    dateRange !== 'all'
 
   return (
     <div className={cn('p-5 sm:p-6 max-w-[1440px] mx-auto space-y-4 animate-fade-in', fullscreen && 'fixed inset-0 z-50 bg-[#F5F1E8] overflow-y-auto max-w-none')}>
@@ -350,11 +512,6 @@ export default function CommunityMap() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {usingSample && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium">
-              <Sparkles size={12} className="text-amber-600" /> Simulated Demo Coordinates
-            </span>
-          )}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EFF6EC] border border-[#CFE2C8] text-xs font-semibold text-[#163B2E]">
             <span>Powered by OpenStreetMap (Free &amp; Open Source)</span>
             <Info size={13} className="text-[#2D8A4E]" />
@@ -450,6 +607,7 @@ export default function CommunityMap() {
           <div>
             <label className="block text-xs font-bold text-[#163B2E] mb-1">Select Village</label>
             <select
+              aria-label="Select Village"
               value={villageFilter}
               onChange={e => setVillageFilter(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-[#252925]"
@@ -499,6 +657,7 @@ export default function CommunityMap() {
           <div>
             <label className="block text-xs font-bold text-[#163B2E] mb-1">Status</label>
             <select
+              aria-label="Status"
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-[#252925]"
@@ -514,6 +673,7 @@ export default function CommunityMap() {
           <div>
             <label className="block text-xs font-bold text-[#163B2E] mb-1">Priority</label>
             <select
+              aria-label="Priority"
               value={priorityFilter}
               onChange={e => setPriorityFilter(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-[#252925]"
@@ -529,8 +689,9 @@ export default function CommunityMap() {
             <div className="relative">
               <Calendar size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <select
+                aria-label="Date Range"
                 value={dateRange}
-                onChange={e => setDateRange(e.target.value as typeof dateRange)}
+                onChange={e => setDateRange(e.target.value as DateRangeFilter)}
                 className="w-full pl-8 pr-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-[#252925]"
               >
                 <option value="all">All Time</option>
@@ -544,7 +705,10 @@ export default function CommunityMap() {
 
         {/* CENTER INTERACTIVE LEAFLET MAP (6/12) */}
         <div className="lg:col-span-6 flex flex-col gap-4">
-          <div className="relative rounded-2xl overflow-hidden border border-gray-200 shadow-card h-[440px] lg:h-[510px] bg-[#EFECE4]">
+          <div
+            ref={mapContainerRef}
+            className="relative rounded-2xl overflow-hidden border border-gray-200 shadow-card h-[440px] lg:h-[510px] bg-[#EFECE4]"
+          >
             {/* Top-Right Map / Satellite Switcher */}
             <div className="absolute top-3 right-3 z-[400] flex bg-white rounded-xl p-1 shadow-md border border-gray-200 text-xs font-bold">
               <button
@@ -569,7 +733,7 @@ export default function CommunityMap() {
                 type="button"
                 onClick={() => setRecenterSignal(s => s + 1)}
                 className="w-8 h-8 rounded-lg bg-white border border-gray-200 shadow-sm flex items-center justify-center text-[#163B2E] hover:bg-[#EFF6EC]"
-                title="Recenter on village"
+                title="Fit filtered issues"
               >
                 <Crosshair size={15} />
               </button>
@@ -614,8 +778,36 @@ export default function CommunityMap() {
                     onChange={e => setShowBoundaryLayer(e.target.checked)}
                     className="w-4 h-4 accent-[#2D8A4E]"
                   />
-                  <span>Village Boundary (Simulated GeoJSON)</span>
+                  <span>Selected Village Area</span>
                 </label>
+              </div>
+            )}
+
+            {/* Empty / No-GPS Overlay when no mappable markers match */}
+            {!isLoading && mapReady && mappableIssues.length === 0 && (
+              <div className="pointer-events-none absolute inset-0 z-[390] flex items-center justify-center p-4">
+                <div className="pointer-events-auto max-w-xs rounded-2xl bg-white/95 backdrop-blur-sm border border-gray-200 shadow-md px-4 py-3 text-center space-y-1.5">
+                  <MapPin size={20} className="mx-auto text-[#C88C45]" />
+                  <p className="font-manrope font-bold text-xs text-[#163B2E]">
+                    {filtered.length === 0
+                      ? 'No matching reports found'
+                      : `${filtered.length} report(s) without GPS coordinates`}
+                  </p>
+                  <p className="text-[11px] text-gray-500">
+                    {filtered.length === 0
+                      ? 'Try adjusting or resetting your active filters.'
+                      : 'Reports without stored latitude/longitude are excluded from map pins.'}
+                  </p>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2D8A4E] hover:underline pt-0.5"
+                    >
+                      <RotateCcw size={11} /> Reset filters
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -625,73 +817,132 @@ export default function CommunityMap() {
               </div>
             ) : (
               <MapErrorBoundary>
-                <MapContainer center={mapCenter} zoom={14} style={{ height: '100%', width: '100%' }}>
-                <TileLayer url={tileUrl} attribution={tileAttribution} />
-                <ScaleControl position="bottomleft" metric imperial={false} />
-                <MapController center={mapCenter} recenterSignal={recenterSignal} onZoomChange={setZoom} />
-
-                {showBoundaryLayer && (
-                  <GeoJSON
-                    data={SIMULATED_VILLAGE_GEOJSON}
-                    style={{
-                      color: '#2D8A4E',
-                      weight: 2.5,
-                      fillColor: '#52C478',
-                      fillOpacity: 0.12,
-                      dashArray: '6 4',
-                    }}
+                <MapContainer
+                  center={initialMapCenter}
+                  zoom={mappableIssues.length > 0 ? 13 : 5}
+                  minZoom={3}
+                  maxZoom={18}
+                  style={{ height: '100%', width: '100%' }}
+                >
+                  <TileLayer url={tileUrl} attribution={tileAttribution} />
+                  <ScaleControl position="bottomleft" metric imperial={false} />
+                  <MapController
+                    mappableIssues={mappableIssues}
+                    villageGeo={villageGeo}
+                    isSpecificVillage={villageFilter !== 'all'}
+                    isVillageGeoPending={isVillageGeoPending}
+                    filterKey={filterKey}
+                    recenterSignal={recenterSignal}
+                    fullscreen={fullscreen}
+                    clusterZoomRequest={clusterZoomRequest}
+                    containerRef={mapContainerRef}
+                    onZoomChange={setZoom}
                   />
-                )}
 
-                {clusters.map(group => {
-                  if (group.items.length === 1) {
-                    const issue = group.items[0]
+                  {showBoundaryLayer && villageFilter !== 'all' && villageGeo && (
+                    <Circle
+                      center={[villageGeo.lat, villageGeo.lng]}
+                      radius={1800}
+                      pathOptions={{
+                        color: '#2D8A4E',
+                        weight: 2,
+                        fillColor: '#52C478',
+                        fillOpacity: 0.1,
+                        dashArray: '6 4',
+                      }}
+                    />
+                  )}
+
+                  {clusters.map(group => {
+                    if (group.items.length === 1) {
+                      const issue = group.items[0] as PlottedIssue
+                      const catCfg = CATEGORY_CONFIG[issue.category] ?? CATEGORY_CONFIG.infrastructure
+                      return (
+                        <Marker
+                          key={issue.id}
+                          position={[issue.latitude!, issue.longitude!]}
+                          icon={createCategoryIcon(issue.category, selected?.id === issue.id, issue.priority)}
+                          eventHandlers={{ click: () => setSelected(issue) }}
+                        >
+                          <Tooltip direction="top" offset={[0, -40]} opacity={0.96}>
+                            <div className="font-inter text-[11px] leading-snug">
+                              <p className="font-bold text-[#163B2E]">{catCfg.label}: {issue.title}</p>
+                              <p className="text-gray-500">
+                                {issue.village}{issue.ward ? `, ${issue.ward}` : ''} • {issue.status} • {issue.priority}
+                              </p>
+                              {issue.isApproximateLocation && (
+                                <p className="text-[10px] text-[#C88C45]">Approx. village location</p>
+                              )}
+                            </div>
+                          </Tooltip>
+                          <Popup>
+                            <div className="font-inter text-xs space-y-1">
+                              <p className="font-mono text-gray-400">{issue.id}</p>
+                              <p className="font-bold text-[#163B2E]">{issue.title}</p>
+                              <p className="text-gray-600">{catCfg.label} • {issue.status} • {issue.priority} Priority</p>
+                              <p className="text-[11px] text-gray-500">{issue.village}{issue.ward ? `, ${issue.ward}` : ''}</p>
+                              {issue.isApproximateLocation && (
+                                <p className="text-[10px] text-[#C88C45]">Placed at geocoded village center (no exact GPS)</p>
+                              )}
+                            </div>
+                          </Popup>
+                        </Marker>
+                      )
+                    }
+
                     return (
                       <Marker
-                        key={issue.id}
-                        position={[issue.latitude!, issue.longitude!]}
-                        icon={createCategoryIcon(issue.category, selected?.id === issue.id)}
-                        eventHandlers={{ click: () => setSelected(issue) }}
+                        key={group.id}
+                        position={group.center}
+                        icon={createClusterIcon(group.items.length, group.categoryBreakdown.length)}
+                        eventHandlers={{
+                          click: () => {
+                            setClusterZoomRequest({ id: Date.now(), items: group.items })
+                            setSelected(group.items[0])
+                          },
+                        }}
                       >
+                        <Tooltip direction="top" offset={[0, -20]} opacity={0.96}>
+                          <div className="font-inter text-[11px]">
+                            <p className="font-bold text-[#163B2E]">{group.items.length} Clustered Reports</p>
+                            <p className="text-gray-500">Click to zoom in &amp; inspect</p>
+                          </div>
+                        </Tooltip>
                         <Popup>
-                          <div className="font-inter text-xs space-y-1">
-                            <p className="font-mono text-gray-400">{issue.id}</p>
-                            <p className="font-bold text-[#163B2E]">{issue.title}</p>
-                            <p className="capitalize text-gray-500">{issue.category} • {issue.status}</p>
+                          <div className="font-inter text-xs space-y-1.5 min-w-[190px]">
+                            <p className="font-bold text-[#163B2E]">{group.items.length} Clustered Reports</p>
+                            <div className="flex flex-wrap gap-1">
+                              {group.categoryBreakdown.map(cb => (
+                                <span
+                                  key={cb.category}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold text-white"
+                                  style={{ backgroundColor: cb.color }}
+                                >
+                                  {cb.label}: {cb.count}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="space-y-1 pt-0.5 border-t border-gray-100">
+                              {group.items.slice(0, 4).map(it => (
+                                <button
+                                  key={it.id}
+                                  type="button"
+                                  onClick={() => setSelected(it)}
+                                  className="block w-full text-left text-[#2D8A4E] hover:underline truncate"
+                                >
+                                  • {it.title}
+                                </button>
+                              ))}
+                              {group.items.length > 4 && (
+                                <p className="text-[10px] text-gray-400">+{group.items.length - 4} more</p>
+                              )}
+                            </div>
                           </div>
                         </Popup>
                       </Marker>
                     )
-                  }
-
-                  return (
-                    <Marker
-                      key={group.id}
-                      position={group.center}
-                      icon={createClusterIcon(group.items.length)}
-                      eventHandlers={{
-                        click: () => setSelected(group.items[0]),
-                      }}
-                    >
-                      <Popup>
-                        <div className="font-inter text-xs space-y-1">
-                          <p className="font-bold text-[#163B2E]">{group.items.length} Clustered Reports</p>
-                          {group.items.slice(0, 3).map(it => (
-                            <button
-                              key={it.id}
-                              type="button"
-                              onClick={() => setSelected(it)}
-                              className="block text-left text-[#2D8A4E] hover:underline"
-                            >
-                              • {it.id}: {it.title}
-                            </button>
-                          ))}
-                        </div>
-                      </Popup>
-                    </Marker>
-                  )
-                })}
-              </MapContainer>
+                  })}
+                </MapContainer>
               </MapErrorBoundary>
             )}
           </div>
@@ -741,7 +992,13 @@ export default function CommunityMap() {
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold capitalize text-gray-600">
+                  <span
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#163B2E]"
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: (CATEGORY_CONFIG[selected.category] ?? CATEGORY_CONFIG.infrastructure).color }}
+                    />
                     {CATEGORY_CONFIG[selected.category]?.label ?? selected.category}
                   </span>
                   <span className={cn('status-badge border text-[11px]', STATUS_COLORS[selected.status] || '')}>
@@ -775,7 +1032,7 @@ export default function CommunityMap() {
 
               <button
                 type="button"
-                onClick={() => navigate('/issues')}
+                onClick={() => navigate('/issues', { state: { selectedIssueId: selected.id } })}
                 className="w-full py-2.5 rounded-xl bg-[#163B2E] text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#102D24] transition-colors"
               >
                 View Full Report <ExternalLink size={13} />
@@ -793,29 +1050,56 @@ export default function CommunityMap() {
       {/* ── BOTTOM ROW: LEGEND + MAP INSIGHTS ── */}
       <div className="grid lg:grid-cols-12 gap-4">
         <div className="lg:col-span-6 bg-white rounded-2xl p-4 border border-gray-100 shadow-card">
-          <p className="font-manrope font-bold text-sm text-[#163B2E] mb-3">
-            Legend <span className="text-xs font-normal text-gray-500">(Issue Categories)</span>
-          </p>
+          <div className="flex items-center justify-between mb-3">
+            <p className="font-manrope font-bold text-sm text-[#163B2E]">
+              Legend <span className="text-xs font-normal text-gray-500">(Click category to filter)</span>
+            </p>
+            {selectedCategories.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedCategories([])}
+                className="text-[11px] font-semibold text-[#2D8A4E] hover:underline"
+              >
+                Show all
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 text-center">
             {Object.entries(CATEGORY_CONFIG).map(([key, cfg]) => {
               const Icon = cfg.icon
+              const filteredCount = filtered.filter(i => i.category === key).length
+              const isActive = selectedCategories.length === 0 || selectedCategories.includes(key)
               return (
-                <div key={key} className="flex flex-col items-center gap-1">
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => toggleCategory(key)}
+                  className={cn(
+                    'flex flex-col items-center gap-1 rounded-xl p-1 transition-opacity hover:bg-gray-50',
+                    !isActive && 'opacity-40'
+                  )}
+                  title={`Filter by ${cfg.label}`}
+                >
                   <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-white shadow-sm"
+                    className={cn(
+                      'w-8 h-8 rounded-full flex items-center justify-center text-white shadow-sm',
+                      selectedCategories.includes(key) && 'ring-2 ring-offset-1 ring-[#163B2E]'
+                    )}
                     style={{ backgroundColor: cfg.color }}
                   >
                     <Icon size={14} />
                   </div>
-                  <span className="text-[11px] font-medium text-gray-600">{cfg.label}</span>
-                </div>
+                  <span className="text-[11px] font-medium text-gray-600 leading-tight">
+                    {cfg.label} ({filteredCount})
+                  </span>
+                </button>
               )
             })}
-            <div className="flex flex-col items-center gap-1">
+            <div className="flex flex-col items-center gap-1 p-1">
               <div className="w-8 h-8 rounded-full bg-[#F2C14E] text-[#163B2E] font-extrabold text-xs flex items-center justify-center shadow-sm">
-                8
+                {clusters.filter(c => c.items.length > 1).length || 0}
               </div>
-              <span className="text-[11px] font-medium text-gray-600">Cluster</span>
+              <span className="text-[11px] font-medium text-gray-600 leading-tight">Clusters</span>
             </div>
           </div>
         </div>

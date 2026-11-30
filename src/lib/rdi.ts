@@ -7,10 +7,11 @@ import type { SurveyMetrics } from './database.types'
  * Returns null if denominator ≤ 0
  */
 export function computeScore(numerator: number, denominator: number): number | null {
-  if (denominator <= 0) return null
-  if (numerator < 0 || denominator < 0) return null
-  if (numerator > denominator) return null
-  return Math.round((numerator / denominator) * 10000) / 100
+  const n = Number(numerator)
+  const d = Number(denominator)
+  if (!Number.isFinite(n) || !Number.isFinite(d)) return null
+  if (d <= 0 || n < 0 || n > d) return null
+  return Math.round((n / d) * 10000) / 100
 }
 
 export type WeightMap = { [key: string]: number }
@@ -22,6 +23,15 @@ export const DEFAULT_WEIGHTS: WeightMap = {
   sanitation: 1 / 6,
   education: 1 / 6,
   infrastructure: 1 / 6,
+}
+
+export const PROTOTYPE_WEIGHTS: WeightMap = {
+  water: 0.20,
+  roads: 0.15,
+  healthcare: 0.15,
+  education: 0.15,
+  sanitation: 0.15,
+  infrastructure: 0.20,
 }
 
 export const SECTORS = ['water', 'roads', 'healthcare', 'sanitation', 'education', 'infrastructure'] as const
@@ -39,7 +49,17 @@ export interface ComputedRDI {
  * Compute equal-weight RDI from survey metrics.
  * Blank sectors are excluded from average (not treated as 0).
  */
-export function computeRDI(metrics: SurveyMetrics, weights?: WeightMap): ComputedRDI {
+export function computeRDI(metrics?: SurveyMetrics | string | null, weights?: WeightMap): ComputedRDI {
+  let safeMetrics: SurveyMetrics = {}
+  if (typeof metrics === 'string') {
+    try {
+      safeMetrics = (JSON.parse(metrics) as SurveyMetrics) ?? {}
+    } catch {
+      safeMetrics = {}
+    }
+  } else if (metrics && typeof metrics === 'object') {
+    safeMetrics = metrics
+  }
   const w = weights || DEFAULT_WEIGHTS
   const sectorScores: { [key: string]: number | null } = {}
   let totalWeightUsed = 0
@@ -47,7 +67,7 @@ export function computeRDI(metrics: SurveyMetrics, weights?: WeightMap): Compute
   let recorded = 0
 
   for (const key of SECTORS) {
-    const m = metrics[key]
+    const m = safeMetrics[key]
     if (!m || m.denominator <= 0) {
       sectorScores[key] = null
     } else {

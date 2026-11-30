@@ -1,54 +1,30 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Database, Home, Layers, CheckCircle2, AlertTriangle, RefreshCw,
   UploadCloud, FolderOpen, Plus, ShieldCheck, BarChart3, Search,
-  Filter, Eye, Edit2, Trash2, Clock, Upload, Sparkles
+  Filter, Eye, Edit2, Trash2, Clock, Upload
 } from 'lucide-react'
 import {
   PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, LabelList, Tooltip
 } from 'recharts'
 import { useAuth } from '../contexts/AuthContext'
-import { useSurveys, useDeleteSurvey } from '../lib/queries'
-import { formatDate, cn } from '../lib/utils'
-import { SAMPLE_VILLAGES } from '../lib/sampleData'
-
-const QUALITY_DATA = [
-  { name: 'Valid Data', value: 7206, pct: '96.3%', color: '#2D8A4E' },
-  { name: 'Missing Values', value: 184, pct: '2.5%', color: '#E59A24' },
-  { name: 'Inconsistent Data', value: 92, pct: '1.2%', color: '#EF4444' },
-]
-
-const SECTOR_RECORDS = [
-  { name: 'Water', records: 1240, color: '#165B3A' },
-  { name: 'Roads', records: 1198, color: '#3AA655' },
-  { name: 'Healthcare', records: 1062, color: '#165B3A' },
-  { name: 'Education', records: 1396, color: '#5AC04A' },
-  { name: 'Sanitation', records: 1210, color: '#3AA655' },
-  { name: 'Infrastructure', records: 1376, color: '#5AC04A' },
-]
+import { useSurveys, useIssues, useDeleteSurvey } from '../lib/queries'
+import { SECTOR_META, computeRDI } from '../lib/rdi'
+import { formatDate, formatDateTime, cn } from '../lib/utils'
 
 const INITIAL_SOURCES = [
-  { id: 'census', label: 'Census & Govt. Data', active: true, last: 'Last: Mar 28, 2025' },
-  { id: 'mis', label: 'Scheme / MIS Data', active: true, last: 'Last: Mar 27, 2025' },
-  { id: 'survey', label: 'Field Survey', active: true, last: 'Last: Mar 30, 2025' },
+  { id: 'census', label: 'Census & Govt. Data', active: true, last: 'Configured' },
+  { id: 'mis', label: 'Scheme / MIS Data', active: true, last: 'Configured' },
+  { id: 'survey', label: 'Field Survey (Supabase)', active: true, last: 'Live' },
   { id: 'gis', label: 'Remote Sensing (GIS)', active: false, last: '—' },
-]
-
-const ACTIVITY_LOGS = [
-  { type: 'import', text: 'Data imported: Education (Bhagatpur)', time: 'Mar 30, 2025, 10:24 AM' },
-  { type: 'update', text: 'Record updated: Water (Rampur)', time: 'Mar 29, 2025, 05:18 PM' },
-  { type: 'valid', text: 'Validation completed: 1,240 records', time: 'Mar 28, 2025, 11:02 AM' },
-  { type: 'warn', text: 'Data issues found: 92 (Deograh)', time: 'Mar 28, 2025, 09:47 AM' },
 ]
 
 export default function DataManagement() {
   const { user } = useAuth()
-  const { data: dbSurveys = [], isLoading } = useSurveys()
+  const { data: surveys = [], isLoading } = useSurveys()
+  const { data: issues = [] } = useIssues()
   const deleteSurvey = useDeleteSurvey()
-
-  const usingSample = dbSurveys.length === 0
-  const surveys = usingSample ? SAMPLE_VILLAGES : dbSurveys
 
   const [dataType, setDataType] = useState('Sector Indicators')
   const [importVillage, setImportVillage] = useState('')
@@ -65,26 +41,72 @@ export default function DataManagement() {
     setImportStatus(
       selectedFile
         ? `✓ Queued "${selectedFile}" (${dataType}) for validation.`
-        : 'Please choose a CSV or XLSX file first, or use Add Survey.'
+        : 'Please choose a CSV or XLSX file first, or use Add Village Survey.'
     )
     setTimeout(() => setImportStatus(''), 3500)
   }
 
   const filteredSurveys = surveys.filter(s =>
     !search ||
-    s.village_name.toLowerCase().includes(search.toLowerCase()) ||
+    (s.village_name || '').toLowerCase().includes(search.toLowerCase()) ||
     (s.district || '').toLowerCase().includes(search.toLowerCase())
   )
 
+  // Live aggregated metrics starting at 0
+  const totalVillages = new Set(surveys.map(s => s.village_name)).size
+  const totalRecords = surveys.length + issues.length
+  const completeSurveys = surveys.filter(s => computeRDI(s.metrics).isComplete).length
+  const incompleteSurveys = surveys.filter(s => !computeRDI(s.metrics).isComplete).length
+  const validRecords = completeSurveys + issues.length
+  const validPct = totalRecords > 0 ? Math.round((validRecords / totalRecords) * 1000) / 10 : 0
+  const issuePct = totalRecords > 0 ? Math.round((incompleteSurveys / totalRecords) * 1000) / 10 : 0
+
+  const qualityData = [
+    { name: 'Complete Records', value: validRecords, pct: `${validPct}%`, color: '#2D8A4E' },
+    { name: 'Incomplete Surveys', value: incompleteSurveys, pct: `${issuePct}%`, color: '#E59A24' },
+  ]
+  const activeQualitySlices = totalRecords > 0
+    ? qualityData.filter(d => d.value > 0)
+    : [{ name: 'No Data', value: 1, pct: '0%', color: '#E5E7EB' }]
+
+  const sectorRecords = useMemo(() => {
+    const colors = ['#165B3A', '#3AA655', '#165B3A', '#5AC04A', '#3AA655', '#5AC04A']
+    return SECTOR_META.map((m, idx) => {
+      const surveyHits = surveys.filter(s => s.metrics && s.metrics[m.key]).length
+      const issueHits = issues.filter(i => i.category === m.key).length
+      return {
+        name: m.label,
+        records: surveyHits + issueHits,
+        color: colors[idx % colors.length],
+      }
+    })
+  }, [surveys, issues])
+
+  const activityLogs = useMemo(() => {
+    const list: { type: 'import' | 'valid' | 'warn'; text: string; time: string; ts: number }[] = []
+    surveys.slice(0, 3).forEach(s => {
+      list.push({
+        type: computeRDI(s.metrics).isComplete ? 'valid' : 'warn',
+        text: `Survey recorded: ${s.village_name}`,
+        time: formatDateTime(s.created_at || s.survey_date),
+        ts: new Date(s.created_at || s.survey_date).getTime() || 0,
+      })
+    })
+    issues.slice(0, 3).forEach(i => {
+      list.push({
+        type: 'import',
+        text: `Report ${i.id}: ${i.title}`,
+        time: formatDateTime(i.created_at),
+        ts: new Date(i.created_at).getTime() || 0,
+      })
+    })
+    return list.sort((a, b) => b.ts - a.ts).slice(0, 4)
+  }, [surveys, issues])
+
+  const lastSyncLabel = activityLogs[0]?.time ?? 'No records yet'
+
   return (
     <div className="p-5 sm:p-6 max-w-[1400px] mx-auto space-y-5 animate-fade-in">
-      {usingSample && (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 w-fit">
-          <Sparkles size={13} className="text-amber-600" />
-          <span className="text-xs text-amber-800 font-medium">Illustrative Demo Data</span>
-        </div>
-      )}
-
       {/* ── HEADER ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
@@ -96,7 +118,7 @@ export default function DataManagement() {
               Data Management
             </h1>
             <p className="text-sm text-gray-500">
-              Import, validate, update and manage village development data.
+              Import, validate, update and manage live village development data.
             </p>
           </div>
         </div>
@@ -109,7 +131,7 @@ export default function DataManagement() {
         </Link>
       </div>
 
-      {/* ── TOP 5 SUMMARY CARDS ── */}
+      {/* ── TOP 5 SUMMARY CARDS (Starts at 0) ── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="rounded-2xl p-4 bg-[#EFF6EC] border border-[#CFE2C8] flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-white text-[#2D8A4E] flex items-center justify-center shrink-0">
@@ -117,7 +139,7 @@ export default function DataManagement() {
           </div>
           <div>
             <p className="text-[11px] font-semibold text-gray-500">Total Villages</p>
-            <p className="font-manrope font-extrabold text-2xl text-[#163B2E]">{usingSample ? 12 : surveys.length}</p>
+            <p className="font-manrope font-extrabold text-2xl text-[#163B2E]">{totalVillages}</p>
           </div>
         </div>
 
@@ -127,7 +149,7 @@ export default function DataManagement() {
           </div>
           <div>
             <p className="text-[11px] font-semibold text-gray-500">Total Records</p>
-            <p className="font-manrope font-extrabold text-2xl text-[#163B2E]">7,482</p>
+            <p className="font-manrope font-extrabold text-2xl text-[#163B2E]">{totalRecords}</p>
           </div>
         </div>
 
@@ -138,7 +160,7 @@ export default function DataManagement() {
           <div>
             <p className="text-[11px] font-semibold text-gray-500">Valid Records</p>
             <p className="font-manrope font-extrabold text-2xl text-[#163B2E]">
-              7,206 <span className="text-xs font-semibold text-[#2D8A4E]">(96.3%)</span>
+              {validRecords} <span className="text-xs font-semibold text-[#2D8A4E]">({validPct}%)</span>
             </p>
           </div>
         </div>
@@ -148,9 +170,9 @@ export default function DataManagement() {
             <AlertTriangle size={19} />
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-gray-500">Data Issues</p>
+            <p className="text-[11px] font-semibold text-gray-500">Incomplete Surveys</p>
             <p className="font-manrope font-extrabold text-2xl text-[#163B2E]">
-              276 <span className="text-xs font-semibold text-[#C88C45]">(3.7%)</span>
+              {incompleteSurveys} <span className="text-xs font-semibold text-[#C88C45]">({issuePct}%)</span>
             </p>
           </div>
         </div>
@@ -159,16 +181,15 @@ export default function DataManagement() {
           <div className="w-10 h-10 rounded-xl bg-white text-[#2563EB] flex items-center justify-center shrink-0">
             <RefreshCw size={18} />
           </div>
-          <div>
-            <p className="text-[11px] font-semibold text-gray-500">Last Sync</p>
-            <p className="font-manrope font-bold text-xs text-[#163B2E] mt-0.5">Mar 30, 2025, 10:24 AM</p>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold text-gray-500">Last Activity</p>
+            <p className="font-manrope font-bold text-xs text-[#163B2E] mt-0.5 truncate">{lastSyncLabel}</p>
           </div>
         </div>
       </div>
 
       {/* ── ROW 2: IMPORT / UPDATE DATA + DATA SOURCES ── */}
       <div className="grid lg:grid-cols-12 gap-4">
-        {/* Import / Update Data */}
         <div className="lg:col-span-7 bg-white rounded-2xl p-5 border border-gray-100 shadow-card space-y-3">
           <div className="flex items-center gap-2">
             <Upload size={16} className="text-[#2D8A4E]" />
@@ -214,7 +235,9 @@ export default function DataManagement() {
                   className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-[#252925]"
                 >
                   <option value="">Select Village</option>
-                  {surveys.map(s => <option key={s.id} value={s.village_name}>{s.village_name}</option>)}
+                  {Array.from(new Set(surveys.map(s => s.village_name))).map(name => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
                 </select>
               </div>
               <button
@@ -229,7 +252,6 @@ export default function DataManagement() {
           {importStatus && <p className="text-xs font-semibold text-[#2D8A4E]">{importStatus}</p>}
         </div>
 
-        {/* Data Sources */}
         <div className="lg:col-span-5 bg-white rounded-2xl p-5 border border-gray-100 shadow-card space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -240,7 +262,7 @@ export default function DataManagement() {
               to="/surveys/new"
               className="px-2.5 py-1 rounded-lg bg-[#EFF6EC] border border-[#CFE2C8] text-[#163B2E] text-[11px] font-bold flex items-center gap-1 hover:bg-[#D8E7D2]"
             >
-              <Plus size={12} /> Add Source
+              <Plus size={12} /> Add Survey
             </Link>
           </div>
 
@@ -263,7 +285,7 @@ export default function DataManagement() {
                   )}>
                     {src.active ? 'Active' : 'Inactive'}
                   </span>
-                  <span className="text-[11px] text-gray-400 w-28 text-right">{src.last}</span>
+                  <span className="text-[11px] text-gray-400 w-24 text-right">{src.last}</span>
                 </div>
               </div>
             ))}
@@ -282,27 +304,27 @@ export default function DataManagement() {
             <div className="col-span-5 relative h-[155px]">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={QUALITY_DATA} cx="50%" cy="50%" innerRadius={42} outerRadius={64} paddingAngle={2} dataKey="value">
-                    {QUALITY_DATA.map((d, i) => <Cell key={i} fill={d.color} />)}
+                  <Pie data={activeQualitySlices} cx="50%" cy="50%" innerRadius={42} outerRadius={64} paddingAngle={totalRecords > 0 ? 2 : 0} dataKey="value">
+                    {activeQualitySlices.map((d, i) => <Cell key={i} fill={d.color} />)}
                   </Pie>
                   <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }} />
                 </PieChart>
               </ResponsiveContainer>
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="font-manrope font-extrabold text-lg text-[#163B2E]">96.3%</span>
-                <span className="text-[10px] text-gray-500">Data Quality</span>
+                <span className="font-manrope font-extrabold text-lg text-[#163B2E]">{validPct}%</span>
+                <span className="text-[10px] text-gray-500">Complete</span>
               </div>
             </div>
 
             <div className="col-span-7 space-y-3">
-              {QUALITY_DATA.map(d => (
+              {qualityData.map(d => (
                 <div key={d.name} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: d.color }} />
                     <span className="text-gray-600 font-medium">{d.name}</span>
                   </div>
                   <span className="font-bold text-[#163B2E]">
-                    {d.value.toLocaleString()} <span className="text-gray-400 font-normal">({d.pct})</span>
+                    {d.value} <span className="text-gray-400 font-normal">({d.pct})</span>
                   </span>
                 </div>
               ))}
@@ -314,16 +336,16 @@ export default function DataManagement() {
           <div className="flex items-center gap-2 mb-2">
             <BarChart3 size={16} className="text-[#2D8A4E]" />
             <h2 className="font-manrope font-bold text-base text-[#163B2E]">
-              Data by Sector <span className="text-xs font-normal text-gray-500">(Records)</span>
+              Data by Sector <span className="text-xs font-normal text-gray-500">(Live Records)</span>
             </h2>
           </div>
           <ResponsiveContainer width="100%" height={165}>
-            <BarChart data={SECTOR_RECORDS} barSize={46} margin={{ top: 18, right: 8, left: -24, bottom: 0 }}>
+            <BarChart data={sectorRecords} barSize={46} margin={{ top: 18, right: 8, left: -24, bottom: 0 }}>
               <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#4B5563' }} axisLine={false} tickLine={false} />
-              <YAxis hide domain={[0, 1600]} />
+              <YAxis hide allowDecimals={false} />
               <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }} />
               <Bar dataKey="records" radius={[6, 6, 0, 0]}>
-                {SECTOR_RECORDS.map((b, i) => <Cell key={i} fill={b.color} />)}
+                {sectorRecords.map((b, i) => <Cell key={i} fill={b.color} />)}
                 <LabelList dataKey="records" position="top" style={{ fontSize: 11, fontWeight: 700, fill: '#163B2E' }} />
               </Bar>
             </BarChart>
@@ -358,6 +380,10 @@ export default function DataManagement() {
 
           {isLoading ? (
             <div className="py-8 text-center text-xs text-gray-400">Loading surveys…</div>
+          ) : filteredSurveys.length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400">
+              No village surveys recorded yet. Click <strong>Add Village Survey</strong> to add your first record.
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -373,43 +399,50 @@ export default function DataManagement() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredSurveys.map((s, idx) => (
-                    <tr key={s.id} className="border-b border-gray-50 last:border-0 hover:bg-[#FAF8F4]">
-                      <td className="py-2.5 px-2.5 text-gray-400 font-semibold">{idx + 1}</td>
-                      <td className="py-2.5 px-2.5 font-bold text-[#163B2E]">{s.village_name}</td>
-                      <td className="py-2.5 px-2.5 text-gray-500">{s.district || 'Central'}</td>
-                      <td className="py-2.5 px-2.5 font-extrabold text-[#163B2E]">
-                        {s.rdi_score !== null ? s.rdi_score.toFixed(1) : '—'}
-                      </td>
-                      <td className="py-2.5 px-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-[#252925] w-8">{s.completeness ?? 0}%</span>
-                          <div className="w-16 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                            <div className="h-full bg-[#3AA655] rounded-full" style={{ width: `${s.completeness ?? 0}%` }} />
+                  {filteredSurveys.map((s, idx) => {
+                    const computed = computeRDI(s.metrics)
+                    const rawRdi = s.rdi_score != null ? Number(s.rdi_score) : NaN
+                    const rdiVal = Number.isFinite(rawRdi) ? rawRdi : computed.rdi
+                    const rawComp = s.completeness != null ? Number(s.completeness) : NaN
+                    const compVal = Number.isFinite(rawComp) ? rawComp : computed.completeness
+                    return (
+                      <tr key={s.id} className="border-b border-gray-50 last:border-0 hover:bg-[#FAF8F4]">
+                        <td className="py-2.5 px-2.5 text-gray-400 font-semibold">{idx + 1}</td>
+                        <td className="py-2.5 px-2.5 font-bold text-[#163B2E]">{s.village_name || '—'}</td>
+                        <td className="py-2.5 px-2.5 text-gray-500">{s.district || '—'}</td>
+                        <td className="py-2.5 px-2.5 font-extrabold text-[#163B2E]">
+                          {rdiVal.toFixed(1)}
+                        </td>
+                        <td className="py-2.5 px-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-[#252925] w-8">{compVal}%</span>
+                            <div className="w-16 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                              <div className="h-full bg-[#3AA655] rounded-full" style={{ width: `${compVal}%` }} />
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-2.5 text-gray-500 whitespace-nowrap">{formatDate(s.survey_date)}</td>
-                      <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
-                        <Link to="/development" className="inline-flex p-1 text-gray-500 hover:text-[#163B2E]" title="View">
-                          <Eye size={13} />
-                        </Link>
-                        <Link to="/surveys/new" className="inline-flex p-1 text-gray-500 hover:text-[#163B2E]" title="New survey">
-                          <Edit2 size={13} />
-                        </Link>
-                        {!usingSample && s.created_by === user?.id && (
-                          <button
-                            type="button"
-                            onClick={() => deleteSurvey.mutate(s.id)}
-                            className="inline-flex p-1 text-gray-400 hover:text-red-600"
-                            title="Delete"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-gray-500 whitespace-nowrap">{formatDate(s.survey_date)}</td>
+                        <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                          <Link to="/development" className="inline-flex p-1 text-gray-500 hover:text-[#163B2E]" title="View">
+                            <Eye size={13} />
+                          </Link>
+                          <Link to="/surveys/new" className="inline-flex p-1 text-gray-500 hover:text-[#163B2E]" title="New survey">
+                            <Edit2 size={13} />
+                          </Link>
+                          {s.created_by === user?.id && (
+                            <button
+                              type="button"
+                              onClick={() => deleteSurvey.mutate(s.id)}
+                              className="inline-flex p-1 text-gray-400 hover:text-red-600"
+                              title="Delete"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -423,23 +456,27 @@ export default function DataManagement() {
               <Clock size={16} className="text-[#2D8A4E]" />
               <h2 className="font-manrope font-bold text-base text-[#163B2E]">Recent Data Activity</h2>
             </div>
-            <span className="text-xs font-semibold text-[#163B2E]">View All →</span>
           </div>
 
-          <div className="space-y-3">
-            {ACTIVITY_LOGS.map(act => (
-              <div key={act.text} className="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-gray-50 last:border-0">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {act.type === 'import' && <Upload size={14} className="text-[#2D8A4E] shrink-0" />}
-                  {act.type === 'update' && <Edit2 size={14} className="text-[#2D8A4E] shrink-0" />}
-                  {act.type === 'valid' && <CheckCircle2 size={14} className="text-[#2D8A4E] shrink-0" />}
-                  {act.type === 'warn' && <AlertTriangle size={14} className="text-[#C88C45] shrink-0" />}
-                  <span className="font-medium text-[#252925] truncate">{act.text}</span>
+          {activityLogs.length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400">
+              No activity recorded yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {activityLogs.map((act, idx) => (
+                <div key={`${act.text}-${idx}`} className="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-gray-50 last:border-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {act.type === 'import' && <Upload size={14} className="text-[#2D8A4E] shrink-0" />}
+                    {act.type === 'valid' && <CheckCircle2 size={14} className="text-[#2D8A4E] shrink-0" />}
+                    {act.type === 'warn' && <AlertTriangle size={14} className="text-[#C88C45] shrink-0" />}
+                    <span className="font-medium text-[#252925] truncate">{act.text}</span>
+                  </div>
+                  <span className="text-[11px] text-gray-400 whitespace-nowrap shrink-0">{act.time}</span>
                 </div>
-                <span className="text-[11px] text-gray-400 whitespace-nowrap shrink-0">{act.time}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,6 +1,5 @@
 import { useState, useMemo } from 'react'
-import {
-  Users, X, Plus, BarChart3, Target, Check, Database, Sparkles,
+import { Users, X, Plus, BarChart3, Target, Check, Database,
   Droplets, Route, Plus as PlusIcon, GraduationCap, Sprout, Building2
 } from 'lucide-react'
 import {
@@ -9,7 +8,6 @@ import {
 } from 'recharts'
 import { useAllVillages } from '../lib/queries'
 import { SECTOR_META, computeRDI, type SectorKey } from '../lib/rdi'
-import { SAMPLE_VILLAGES } from '../lib/sampleData'
 
 const VILLAGE_COLORS = ['#165B3A', '#5AC04A', '#F29918']
 
@@ -23,9 +21,7 @@ const SECTOR_ICONS: Record<string, { icon: typeof Droplets; color: string }> = {
 }
 
 export default function VillageComparison() {
-  const { data: dbVillages = [], isLoading } = useAllVillages()
-  const usingSample = dbVillages.length === 0
-  const villages = usingSample ? SAMPLE_VILLAGES : dbVillages
+  const { data: villages = [], isLoading } = useAllVillages()
 
   const [selectedNames, setSelectedNames] = useState<string[]>([])
   const [selectedSector, setSelectedSector] = useState<SectorKey>('water')
@@ -125,13 +121,6 @@ export default function VillageComparison() {
 
   return (
     <div className="p-5 sm:p-6 max-w-[1400px] mx-auto space-y-5 animate-fade-in">
-      {usingSample && (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 w-fit">
-          <Sparkles size={13} className="text-amber-600" />
-          <span className="text-xs text-amber-800 font-medium">Illustrative Demo Data</span>
-        </div>
-      )}
-
       {/* ── HEADER ── */}
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-xl bg-[#E6F4EA] text-[#163B2E] flex items-center justify-center shrink-0 mt-0.5">
